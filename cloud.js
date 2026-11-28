@@ -7,7 +7,8 @@ const emailInput = document.getElementById('cloudEmail');
 const message = document.getElementById('cloudMessage');
 const config = window.SUPABASE_CONFIG || {};
 let client = null, user = null, busy = false, again = false, timer = 0, latestSync = 0;
-const prefix = 'ai_roadmap_';
+const prefix = 'ai_roadmap_v2_';
+const namespace = 'v2.';
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 function jsonGet(key, fallback) {
@@ -17,10 +18,10 @@ function jsonGet(key, fallback) {
 function jsonSet(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
 function validKey(key) {
   return key === 'start' ||
-    /^(check\.\d+\.\d+\.\d+|note\.[0-5]|quiz\.[0-5]|answer\.[0-5]\.[0-4])$/.test(key);
+    /^(check\.\d+\.\d+\.\d+|note\.[0-7]|quiz\.[0-7]|answer\.[0-7]\.[0-4])$/.test(key);
 }
 function defaults(key) {
-  return key === 'start' ? '2026-10-26' : key.startsWith('check.') ? false :
+  return key === 'start' ? '2026-11-30' : key.startsWith('check.') ? false :
          key.startsWith('note.') ? '' : null;
 }
 function flatten(state) {
@@ -31,13 +32,13 @@ function flatten(state) {
     if (/^\d+\.\d+\.\d+$/.test(id)) out['check.'+id] = !!v;
   }
   for (const [id,v] of Object.entries(state.notes || {})) {
-    if (/^[0-5]$/.test(id) && typeof v === 'string') out['note.'+id] = v;
+    if (/^[0-7]$/.test(id) && typeof v === 'string') out['note.'+id] = v;
   }
   for (const [id,v] of Object.entries(state.quizzes || {})) {
-    if (/^[0-5]$/.test(id)) out['quiz.'+id] = v ?? null;
+    if (/^[0-7]$/.test(id)) out['quiz.'+id] = v ?? null;
   }
   for (const [mid,answers] of Object.entries(state.answers || {})) {
-    if (!/^[0-5]$/.test(mid) || !isObj(answers)) continue;
+    if (!/^[0-7]$/.test(mid) || !isObj(answers)) continue;
     for (const [id,v] of Object.entries(answers)) {
       if (/^[0-4]$/.test(id)) out['answer.'+mid+'.'+id] = v ?? null;
     }
@@ -112,10 +113,10 @@ function migrateGuest() {
 }
 async function cloudData(account) {
   const {data,error}=await client.from('roadmap_progress')
-    .select('item_key,item_value,updated_at').eq('user_id',account).limit(500);
+    .select('item_key,item_value,updated_at').eq('user_id',account).like('item_key',namespace+'%').limit(500);
   if(error)throw error;
-  return new Map((data||[]).filter(row=>validKey(row.item_key))
-     .map(row=>[row.item_key,{value:row.item_value?.v,stamp:row.updated_at}]));
+  return new Map((data||[]).filter(row=>row.item_key.startsWith(namespace)&&validKey(row.item_key.slice(namespace.length)))
+     .map(row=>[row.item_key.slice(namespace.length),{value:row.item_value?.v,stamp:row.updated_at}]));
 }
 async function sync() {
   if(!client||!user)return;
@@ -163,11 +164,11 @@ async function sync() {
       if(queued.base!==null) {
         response=await client.from('roadmap_progress')
           .update({item_value:{v:queued.value}})
-          .eq('user_id',uid).eq('item_key',key)
+          .eq('user_id',uid).eq('item_key',namespace+key)
           .eq('updated_at',queued.base).select('updated_at').maybeSingle();
       } else {
         response=await client.from('roadmap_progress')
-          .insert({user_id:uid,item_key:key,item_value:{v:queued.value}})
+          .insert({user_id:uid,item_key:namespace+key,item_value:{v:queued.value}})
           .select('updated_at').single();
       }
       if(response.error||!response.data) {
